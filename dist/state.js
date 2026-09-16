@@ -156,6 +156,7 @@ function migrate(state, stateFile) {
                     apiKey: oldApiKey,
                     failures: 0,
                     cooldownUntilMs: null,
+                    quotaExhaustedUntilMs: null,
                 },
                 fallback: { ...types_1.DEFAULT_CONFIG.providers.fallback },
             },
@@ -190,6 +191,7 @@ function migrate(state, stateFile) {
         p.apiKey = p.apiKey ?? '';
         p.failures = p.failures ?? 0;
         p.cooldownUntilMs = p.cooldownUntilMs ?? null;
+        p.quotaExhaustedUntilMs = p.quotaExhaustedUntilMs ?? null;
     }
     state.providersRoundRobinCounter = state.providersRoundRobinCounter ?? 0;
     state.limits = state.limits ?? { ...types_1.DEFAULT_CONFIG.limits };

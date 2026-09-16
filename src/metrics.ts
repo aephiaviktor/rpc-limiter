@@ -82,6 +82,11 @@ export interface RpcMetricComparison {
   sources: RpcMetricSourceDeltaRow[];
 }
 
+/**
+ * @deprecated Legacy JSON metrics writer, kept only for backwards compatibility.
+ * Normal limiter operation no longer calls this; metrics are written asynchronously
+ * to SQLite (rpc-limiter.sqlite) through the metrics worker. Do not use in new code.
+ */
 export async function recordRpcMetric(
   paths: RpcLimiterPaths,
   sample: RpcMetricSample,
@@ -146,6 +151,7 @@ export function readMetrics(metricsFile: string, nowMs: number = Date.now()): Rp
   }
 }
 
+/** @deprecated Legacy JSON metrics writer; SQLite is authoritative for active metrics recording. */
 export function writeMetricsSync(metricsFile: string, metrics: RpcMetricsState): void {
   atomicWriteFileSync(metricsFile, JSON.stringify(metrics, null, 2));
 }

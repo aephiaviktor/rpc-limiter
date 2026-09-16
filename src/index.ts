@@ -9,8 +9,9 @@ export type {
 export { DeadlineExceededError, WaitTimeoutError } from './limiter';
 export { resolvePaths } from './paths';
 export type { RpcLimiterPaths } from './paths';
+export type { MetricsHealth, SharedMetricsClientOptions } from './shared-metrics-client';
 export { ownerId } from './owner';
-export type { RpcLimiterState, ExclusiveState, BucketState, ProviderId, ProviderState } from './types';
+export type { RpcLimiterState, ExclusiveState, BucketState, ProviderId, ProviderState, ProviderOutcome } from './types';
 export { STATE_VERSION } from './types';
 export {
   METRICS_VERSION,

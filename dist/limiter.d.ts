@@ -1,7 +1,8 @@
 import * as lockfile from 'proper-lockfile';
 import { RpcLimiterPaths } from './paths';
-import { RpcLimiterState, ExclusiveState, STATE_VERSION, ProviderId, ProviderState } from './types';
+import { RpcLimiterState, ExclusiveState, STATE_VERSION, ProviderId, ProviderState, ProviderOutcome } from './types';
 import { RpcMetricLabels } from './metrics';
+import { MetricsHealth, SharedMetricsClientOptions } from './shared-metrics-client';
 export interface WaitOptions {
     /** Opaque label for logging/debug, e.g. 'getMultipleAccounts'. */
     label?: string;
@@ -59,6 +60,8 @@ export interface RpcLimiterOptions {
     sleep?: (ms: number) => Promise<void>;
     /** Override proper-lockfile lock options, mostly for tests. */
     lockOptions?: lockfile.LockOptions;
+    /** Disable metrics or customize the asynchronous metrics worker. */
+    metrics?: false | SharedMetricsClientOptions;
 }
 export declare class RpcLimiter {
     private paths;
@@ -68,7 +71,14 @@ export declare class RpcLimiter {
     private sleep;
     private lockOptions;
     private configOverride;
+    private metrics?;
     constructor(opts?: RpcLimiterOptions);
+    /** Wait until all currently queued metric samples have been processed or the deadline is reached. */
+    flushMetrics(deadlineAtMs: number): Promise<boolean>;
+    /** Release this limiter's shared metrics client and close its worker when this is the final user. */
+    closeMetrics(deadlineAtMs: number): Promise<void>;
+    /** Return non-sensitive process-local metrics worker health information. */
+    getMetricsHealth(): MetricsHealth;
     /**
      * Reserve a slot in the named bucket. Sleeps until the slot is granted
      * (or until deadlineMs, whichever comes first). Returns the provider the
@@ -124,13 +134,15 @@ export declare class RpcLimiter {
     releaseExclusive(): Promise<void>;
     /**
      * Report the outcome of a request made to a specific provider. The limiter
-     * tracks a sliding failure count; on `limits.failureThreshold` non-`ok`
-     * outcomes the provider is put into cooldown for `limits.cooldownMs`.
+     * tracks a sliding failure count; on `limits.failureThreshold` transient
+     * non-`ok` outcomes the provider is put into cooldown for `limits.cooldownMs`.
+     * A confirmed hard quota failure is kept out of normal selection for a
+     * longer bounded window so a healthy fallback can carry traffic immediately.
      *
      * This is how bots signal "this account just 429'd" → the limiter routes
      * the next `wait()` to the other provider.
      */
-    recordProviderOutcome(provider: ProviderId, outcome: 'ok' | 'rate_limited' | 'error'): Promise<void>;
+    recordProviderOutcome(provider: ProviderId, outcome: ProviderOutcome): Promise<void>;
     /**
      * Pick a provider for the next `wait()`. Honors cooldown (a provider in
      * cooldown is never picked unless the other is also unavailable). If

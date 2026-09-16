@@ -53,6 +53,11 @@ exports.DEFAULT_METRICS_RETENTION = {
     hourMs: 30 * DAY_MS,
     dayMs: 180 * DAY_MS,
 };
+/**
+ * @deprecated Legacy JSON metrics writer, kept only for backwards compatibility.
+ * Normal limiter operation no longer calls this; metrics are written asynchronously
+ * to SQLite (rpc-limiter.sqlite) through the metrics worker. Do not use in new code.
+ */
 async function recordRpcMetric(paths, sample, nowMs = Date.now(), lockOptions = {}) {
     ensureFile(paths.metricsLockfile, '');
     const release = await lockfile.lock(paths.metricsLockfile, {
@@ -111,6 +116,7 @@ function readMetrics(metricsFile, nowMs = Date.now()) {
         return freshMetrics(nowMs);
     }
 }
+/** @deprecated Legacy JSON metrics writer; SQLite is authoritative for active metrics recording. */
 function writeMetricsSync(metricsFile, metrics) {
     (0, atomic_write_1.atomicWriteFileSync)(metricsFile, JSON.stringify(metrics, null, 2));
 }

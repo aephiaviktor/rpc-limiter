@@ -11,6 +11,7 @@ export interface RpcLimiterPaths {
     root: string;
     lockfile: string;
     stateFile: string;
+    databasePath: string;
     metricsLockfile: string;
     metricsFile: string;
 }

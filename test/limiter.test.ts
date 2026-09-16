@@ -9,6 +9,10 @@ function freshHome(): string {
   return dir;
 }
 
+function createLimiter(options: ConstructorParameters<typeof RpcLimiter>[0]): RpcLimiter {
+  return new RpcLimiter({ ...options, metrics: false });
+}
+
 function cleanup(home: string): void {
   try {
     fs.rmSync(home, { recursive: true, force: true });
@@ -24,7 +28,7 @@ describe('RpcLimiter — wait()', () => {
   });
 
   it('passes through immediately when disabled', async () => {
-    const limiter = new RpcLimiter({
+    const limiter = createLimiter({
       homeOverride: home,
       configOverride: { enabled: false },
     });
@@ -35,7 +39,7 @@ describe('RpcLimiter — wait()', () => {
   });
 
   it('first call grants immediately (slot at 0)', async () => {
-    const limiter = new RpcLimiter({ homeOverride: home });
+    const limiter = createLimiter({ homeOverride: home });
     const start = Date.now();
     await limiter.wait('rpc:shared');
     const elapsed = Date.now() - start;
@@ -43,7 +47,7 @@ describe('RpcLimiter — wait()', () => {
   });
 
   it('second call in same bucket waits ~intervalMs', async () => {
-    const limiter = new RpcLimiter({
+    const limiter = createLimiter({
       homeOverride: home,
       configOverride: { buckets: { 'rpc:shared': { intervalMs: 250 } } },
     });
@@ -58,7 +62,7 @@ describe('RpcLimiter — wait()', () => {
   });
 
   it('throws DeadlineExceededError when slot is past deadline', async () => {
-    const limiter = new RpcLimiter({
+    const limiter = createLimiter({
       homeOverride: home,
       configOverride: { buckets: { 'rpc:shared': { intervalMs: 1000 } } },
     });
@@ -69,7 +73,7 @@ describe('RpcLimiter — wait()', () => {
   });
 
   it('throws WaitTimeoutError when sleep exceeds maxWaitMs', async () => {
-    const limiter = new RpcLimiter({
+    const limiter = createLimiter({
       homeOverride: home,
       configOverride: { buckets: { 'rpc:shared': { intervalMs: 1000 } } },
     });
@@ -80,7 +84,7 @@ describe('RpcLimiter — wait()', () => {
   });
 
   it('different buckets do not block each other', async () => {
-    const limiter = new RpcLimiter({ homeOverride: home });
+    const limiter = createLimiter({ homeOverride: home });
     const start = Date.now();
     await Promise.all([limiter.wait('bucket:a'), limiter.wait('bucket:b')]);
     const elapsed = Date.now() - start;
@@ -95,7 +99,7 @@ describe('RpcLimiter — acquireExclusive()', () => {
   });
 
   it('grants when no exclusive held', async () => {
-    const limiter = new RpcLimiter({ homeOverride: home });
+    const limiter = createLimiter({ homeOverride: home });
     const result = await limiter.acquireExclusive('fleet:aggressive', 4000);
     expect(result.ok).toBe(true);
     if (result.ok) {
@@ -105,7 +109,7 @@ describe('RpcLimiter — acquireExclusive()', () => {
   });
 
   it('passes through when disabled', async () => {
-    const limiter = new RpcLimiter({ homeOverride: home, configOverride: { enabled: false } });
+    const limiter = createLimiter({ homeOverride: home, configOverride: { enabled: false } });
     const r1 = await limiter.acquireExclusive('a', 4000);
     const r2 = await limiter.acquireExclusive('b', 4000);
     expect(r1.ok).toBe(true);
@@ -113,7 +117,7 @@ describe('RpcLimiter — acquireExclusive()', () => {
   });
 
   it('re-entrant refresh on same owner', async () => {
-    const limiter = new RpcLimiter({ homeOverride: home });
+    const limiter = createLimiter({ homeOverride: home });
     const r1 = await limiter.acquireExclusive('fleet:aggressive', 2000);
     expect(r1.ok).toBe(true);
     if (r1.ok) {
@@ -127,7 +131,7 @@ describe('RpcLimiter — acquireExclusive()', () => {
   });
 
   it('clamps maxDurationMs to limits.maxExclusiveMs', async () => {
-    const limiter = new RpcLimiter({
+    const limiter = createLimiter({
       homeOverride: home,
       configOverride: { limits: { maxExclusiveMs: 1000, minNormalMsBetweenExclusives: 0 } },
     });
@@ -140,7 +144,7 @@ describe('RpcLimiter — acquireExclusive()', () => {
   });
 
   it('enforces minNormalMsBetweenExclusives for new acquirers', async () => {
-    const limiter = new RpcLimiter({
+    const limiter = createLimiter({
       homeOverride: home,
       configOverride: { limits: { maxExclusiveMs: 30_000, minNormalMsBetweenExclusives: 5_000 } },
     });
@@ -156,7 +160,7 @@ describe('RpcLimiter — acquireExclusive()', () => {
   });
 
   it('does not enforce minNormal for the *current* holder', async () => {
-    const limiter = new RpcLimiter({
+    const limiter = createLimiter({
       homeOverride: home,
       configOverride: { limits: { maxExclusiveMs: 30_000, minNormalMsBetweenExclusives: 5_000 } },
     });
@@ -167,7 +171,7 @@ describe('RpcLimiter — acquireExclusive()', () => {
   });
 
   it('releaseExclusive clears the field and records lastExclusiveEndedAtMs', async () => {
-    const limiter = new RpcLimiter({ homeOverride: home });
+    const limiter = createLimiter({ homeOverride: home });
     await limiter.acquireExclusive('fleet:a', 100);
     await limiter.releaseExclusive();
     const status = limiter.status();
@@ -176,7 +180,7 @@ describe('RpcLimiter — acquireExclusive()', () => {
   });
 
   it('extendExclusive is idempotent for current owner and returns null for non-owner', async () => {
-    const limiter = new RpcLimiter({ homeOverride: home });
+    const limiter = createLimiter({ homeOverride: home });
     const r = await limiter.acquireExclusive('fleet:a', 100);
     expect(r.ok).toBe(true);
     const newUntil = await limiter.extendExclusive(500);
@@ -188,7 +192,7 @@ describe('RpcLimiter — acquireExclusive()', () => {
   });
 
   it('extendExclusive caps at acquiredAtMs + maxExclusiveMs', async () => {
-    const limiter = new RpcLimiter({
+    const limiter = createLimiter({
       homeOverride: home,
       configOverride: { limits: { maxExclusiveMs: 1000, minNormalMsBetweenExclusives: 0 } },
     });
@@ -222,7 +226,7 @@ describe('RpcLimiter — acquireExclusive()', () => {
     };
     fs.writeFileSync(paths.stateFile, JSON.stringify(state, null, 2));
 
-    const limiter = new RpcLimiter({ homeOverride: home });
+    const limiter = createLimiter({ homeOverride: home });
     const result = await limiter.acquireExclusive('fleet:aggressive', 4000);
     expect(result.ok).toBe(true);
 
@@ -260,7 +264,7 @@ describe('RpcLimiter — preempt semantics', () => {
     };
     fs.writeFileSync(paths.stateFile, JSON.stringify(state, null, 2));
 
-    const limiter = new RpcLimiter({ homeOverride: home });
+    const limiter = createLimiter({ homeOverride: home });
     const r = await limiter.acquireExclusive('challenger', 1000, { priorityHint: 1 });
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.reason).toBe('preempted');
@@ -292,7 +296,7 @@ describe('RpcLimiter — preempt semantics', () => {
     };
     fs.writeFileSync(paths.stateFile, JSON.stringify(state, null, 2));
 
-    const limiter = new RpcLimiter({ homeOverride: home });
+    const limiter = createLimiter({ homeOverride: home });
     const r = await limiter.acquireExclusive('challenger', 1000, { priorityHint: 10 });
     // existing.acquiredAtMs (now+1000) > challenger.acquiredAtMs (now)
     // → challenger is older → challenger wins on the acquiredAtMs rule alone.
@@ -324,7 +328,7 @@ describe('RpcLimiter — preempt semantics', () => {
     };
     fs.writeFileSync(paths.stateFile, JSON.stringify(state, null, 2));
 
-    const limiter = new RpcLimiter({ homeOverride: home });
+    const limiter = createLimiter({ homeOverride: home });
     // existing is newer, both have priorityHint 5.
     // Per the rule: older wins → challenger (older) wins on acquiredAtMs.
     // To make a *true* priorityHint tie (older wins → challenger; but we want
@@ -353,7 +357,7 @@ describe('RpcLimiter — preempt semantics', () => {
       revision: 0,
     };
     fs.writeFileSync(paths.stateFile, JSON.stringify(state2, null, 2));
-    const limiter2 = new RpcLimiter({ homeOverride: home });
+    const limiter2 = createLimiter({ homeOverride: home });
     const r2 = await limiter2.acquireExclusive('challenger', 1000, { priorityHint: 5 });
     // existing is older, same priorityHint → existing wins.
     expect(r2.ok).toBe(false);
@@ -390,7 +394,7 @@ describe('RpcLimiter — wait() exclusive behavior', () => {
     };
     fs.writeFileSync(paths.stateFile, JSON.stringify(state, null, 2));
 
-    const limiter = new RpcLimiter({ homeOverride: home });
+    const limiter = createLimiter({ homeOverride: home });
     const t0 = Date.now();
     await limiter.wait('rpc:shared');
     const elapsed = Date.now() - t0;
@@ -398,7 +402,7 @@ describe('RpcLimiter — wait() exclusive behavior', () => {
   });
 
   it('exclusive holder can reserve slots during its own window', async () => {
-    const limiter = new RpcLimiter({
+    const limiter = createLimiter({
       homeOverride: home,
       configOverride: { buckets: { 'rpc:shared': { intervalMs: 1000 } } },
     });
@@ -415,7 +419,7 @@ describe('RpcLimiter — wait() exclusive behavior', () => {
 describe('RpcLimiter — status()', () => {
   it('returns a JSON copy of the state', () => {
     const home = freshHome();
-    const limiter = new RpcLimiter({ homeOverride: home });
+    const limiter = createLimiter({ homeOverride: home });
     const s1 = limiter.status();
     const s2 = limiter.status();
     expect(s1).not.toBe(s2);
@@ -431,7 +435,7 @@ describe('RpcLimiter — multi-provider routing', () => {
   });
 
   it('wait() returns a valid provider when both are configured', async () => {
-    const limiter = new RpcLimiter({
+    const limiter = createLimiter({
       homeOverride: home,
       configOverride: {
         providers: {
@@ -446,7 +450,7 @@ describe('RpcLimiter — multi-provider routing', () => {
   });
 
   it('wait() round-robins ~50/50 over 100 calls when both providers are healthy', async () => {
-    const limiter = new RpcLimiter({
+    const limiter = createLimiter({
       homeOverride: home,
       configOverride: {
         providers: {
@@ -501,7 +505,7 @@ describe('RpcLimiter — multi-provider routing', () => {
     };
     fs.writeFileSync(paths.stateFile, JSON.stringify(state));
 
-    const limiter = new RpcLimiter({ homeOverride: home });
+    const limiter = createLimiter({ homeOverride: home });
     // One call only. The first wait() respects the live exclusive (grants at
     // untilMs ≈ now+200ms) and the preferMain flip is 'true', so the picked
     // provider should be 'main'. Subsequent calls would see the now-expired
@@ -540,7 +544,7 @@ describe('RpcLimiter — multi-provider routing', () => {
     };
     fs.writeFileSync(paths.stateFile, JSON.stringify(state));
 
-    const limiter = new RpcLimiter({ homeOverride: home });
+    const limiter = createLimiter({ homeOverride: home });
     // Exclusive is expired (untilMs < now) → preferMain must be false → round-robin.
     const r1 = await limiter.wait('rpc:shared');
     const r2 = await limiter.wait('rpc:shared');
@@ -550,7 +554,7 @@ describe('RpcLimiter — multi-provider routing', () => {
   });
 
   it('wait() skips a provider in cooldown, routes only to the other', async () => {
-    const limiter = new RpcLimiter({
+    const limiter = createLimiter({
       homeOverride: home,
       configOverride: {
         providers: {
@@ -604,7 +608,7 @@ describe('RpcLimiter — multi-provider routing', () => {
     };
     fs.writeFileSync(paths.stateFile, JSON.stringify(state));
 
-    const limiter = new RpcLimiter({ homeOverride: home });
+    const limiter = createLimiter({ homeOverride: home });
     for (let i = 0; i < 5; i++) {
       const r = await limiter.wait('rpc:shared');
       expect(r.provider).toBe('fallback');
@@ -612,7 +616,7 @@ describe('RpcLimiter — multi-provider routing', () => {
   });
 
   it('recordProviderOutcome trips cooldown at failureThreshold', async () => {
-    const limiter = new RpcLimiter({
+    const limiter = createLimiter({
       homeOverride: home,
       configOverride: {
         providers: {
@@ -638,7 +642,7 @@ describe('RpcLimiter — multi-provider routing', () => {
   });
 
   it('recordProviderOutcome("ok") clears failures and cooldown', async () => {
-    const limiter = new RpcLimiter({
+    const limiter = createLimiter({
       homeOverride: home,
       configOverride: {
         providers: {
@@ -657,8 +661,114 @@ describe('RpcLimiter — multi-provider routing', () => {
     expect(limiter.status().providers.main.failures).toBe(0);
   });
 
+  it('hard quota exhaustion makes main unavailable and routes to healthy fallback', async () => {
+    const limiter = createLimiter({
+      homeOverride: home,
+      configOverride: {
+        providers: {
+          main: { rpcBaseUrl: 'https://main.example.com', apiKey: 'm' },
+          fallback: { rpcBaseUrl: 'https://fallback.example.com', apiKey: 'f' },
+        },
+        buckets: { 'rpc:shared': { intervalMs: 0 } },
+      },
+    });
+
+    await limiter.recordProviderOutcome('main', 'quota_exhausted');
+
+    const status = limiter.status();
+    expect(status.providers.main.quotaExhaustedUntilMs).not.toBeNull();
+    expect(status.providers.main.cooldownUntilMs).toBeNull();
+    for (let i = 0; i < 10; i++) {
+      await expect(limiter.wait('rpc:shared')).resolves.toEqual({ provider: 'fallback' });
+    }
+  });
+
+  it('subsequent requests keep using fallback rather than hammering quota-exhausted main', async () => {
+    const limiter = createLimiter({
+      homeOverride: home,
+      configOverride: {
+        providers: {
+          main: { rpcBaseUrl: 'https://main.example.com', apiKey: 'm' },
+          fallback: { rpcBaseUrl: 'https://fallback.example.com', apiKey: 'f' },
+        },
+        buckets: { 'rpc:shared': { intervalMs: 0 } },
+      },
+    });
+
+    await limiter.recordProviderOutcome('main', 'quota_exhausted');
+    await limiter.recordProviderOutcome('fallback', 'ok');
+
+    const picked = [];
+    for (let i = 0; i < 20; i++) picked.push((await limiter.wait('rpc:shared')).provider);
+    expect(new Set(picked)).toEqual(new Set(['fallback']));
+  });
+
+  it('ordinary transient 429 remains transient cooldown behavior', async () => {
+    const limiter = createLimiter({
+      homeOverride: home,
+      configOverride: {
+        providers: {
+          main: { rpcBaseUrl: 'https://main.example.com', apiKey: 'm' },
+          fallback: { rpcBaseUrl: 'https://fallback.example.com', apiKey: 'f' },
+        },
+        limits: { failureThreshold: 2, cooldownMs: 60_000 },
+      },
+    });
+
+    await limiter.recordProviderOutcome('main', 'rate_limited');
+    expect(limiter.status().providers.main.failures).toBe(1);
+    expect(limiter.status().providers.main.cooldownUntilMs).toBeNull();
+    expect(limiter.status().providers.main.quotaExhaustedUntilMs).toBeNull();
+
+    await limiter.recordProviderOutcome('main', 'rate_limited');
+    expect(limiter.status().providers.main.cooldownUntilMs).not.toBeNull();
+    expect(limiter.status().providers.main.quotaExhaustedUntilMs).toBeNull();
+  });
+
+  it('fallback failure does not create an infinite provider loop', async () => {
+    const limiter = createLimiter({
+      homeOverride: home,
+      configOverride: {
+        providers: {
+          main: { rpcBaseUrl: 'https://main.example.com', apiKey: 'm' },
+          fallback: { rpcBaseUrl: 'https://fallback.example.com', apiKey: 'f' },
+        },
+        buckets: { 'rpc:shared': { intervalMs: 0 } },
+        limits: { failureThreshold: 1, cooldownMs: 60_000 },
+      },
+    });
+
+    await limiter.recordProviderOutcome('main', 'quota_exhausted');
+    await limiter.recordProviderOutcome('fallback', 'rate_limited');
+
+    // Both providers are unavailable; wait() still returns once with a clear
+    // provider instead of looping forever. It must not pick exhausted main.
+    await expect(limiter.wait('rpc:shared')).resolves.toEqual({ provider: 'fallback' });
+  });
+
+  it('quota-exhausted provider can recover later after a successful probe', async () => {
+    const limiter = createLimiter({
+      homeOverride: home,
+      configOverride: {
+        providers: {
+          main: { rpcBaseUrl: 'https://main.example.com', apiKey: 'm' },
+          fallback: { rpcBaseUrl: 'https://fallback.example.com', apiKey: 'f' },
+        },
+        buckets: { 'rpc:shared': { intervalMs: 0 } },
+      },
+    });
+
+    await limiter.recordProviderOutcome('main', 'quota_exhausted');
+    expect(limiter.status().providers.main.quotaExhaustedUntilMs).not.toBeNull();
+    await limiter.recordProviderOutcome('main', 'ok');
+    expect(limiter.status().providers.main.quotaExhaustedUntilMs).toBeNull();
+    const providers = new Set<string>();
+    for (let i = 0; i < 4; i++) providers.add((await limiter.wait('rpc:shared')).provider);
+    expect(providers).toEqual(new Set(['main', 'fallback']));
+  });
+
   it('getProviderUrl returns full URL with api-key appended', () => {
-    const limiter = new RpcLimiter({
+    const limiter = createLimiter({
       homeOverride: home,
       configOverride: {
         providers: {
@@ -672,7 +782,7 @@ describe('RpcLimiter — multi-provider routing', () => {
   });
 
   it('getProviderUrl returns base URL when no api-key', () => {
-    const limiter = new RpcLimiter({
+    const limiter = createLimiter({
       homeOverride: home,
       configOverride: {
         providers: {
@@ -686,7 +796,7 @@ describe('RpcLimiter — multi-provider routing', () => {
   });
 
   it('getProviderUrls returns both providers in one call', () => {
-    const limiter = new RpcLimiter({
+    const limiter = createLimiter({
       homeOverride: home,
       configOverride: {
         providers: {
@@ -724,7 +834,7 @@ describe('RpcLimiter — v1→v2 state migration', () => {
     };
     fs.writeFileSync(paths.stateFile, JSON.stringify(v1));
 
-    const limiter = new RpcLimiter({ homeOverride: home });
+    const limiter = createLimiter({ homeOverride: home });
     const status = limiter.status();
     expect(status.version).toBe(2);
     expect(status.providers.main.rpcBaseUrl).toBe('https://old.example.com/');
@@ -745,7 +855,7 @@ describe('RpcLimiter — v1→v2 state migration', () => {
     };
     fs.writeFileSync(paths.stateFile, JSON.stringify(oldState));
 
-    const limiter = new RpcLimiter({ homeOverride: home });
+    const limiter = createLimiter({ homeOverride: home });
     const status = limiter.status();
     expect(status.version).toBe(2);
     expect(status.providers.main.apiKey).toBe('legacy');

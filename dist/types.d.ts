@@ -25,6 +25,7 @@
  */
 export declare const STATE_VERSION = 2;
 export type ProviderId = 'main' | 'fallback';
+export type ProviderOutcome = 'ok' | 'rate_limited' | 'quota_exhausted' | 'error';
 export interface BucketState {
     /** Wall-clock ms of the next reserved slot. */
     nextSlotMs: number;
@@ -47,8 +48,10 @@ export interface ProviderState {
     apiKey: string;
     /** Recent failure count; cleared on a successful ('ok') outcome. */
     failures: number;
-    /** Wall-clock ms until which this provider is in cooldown. `null` = available. */
+    /** Wall-clock ms until which this provider is in transient cooldown. `null` = available. */
     cooldownUntilMs: number | null;
+    /** Wall-clock ms until which this provider is known quota-exhausted. `null` = not known exhausted. */
+    quotaExhaustedUntilMs: number | null;
 }
 export interface RpcLimiterState {
     version: 2;

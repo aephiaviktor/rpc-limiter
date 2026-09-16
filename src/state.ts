@@ -135,6 +135,7 @@ function migrate(state: any, stateFile: string): RpcLimiterState {
           apiKey: oldApiKey,
           failures: 0,
           cooldownUntilMs: null,
+          quotaExhaustedUntilMs: null,
         },
         fallback: { ...DEFAULT_CONFIG.providers.fallback },
       },
@@ -172,6 +173,7 @@ function migrate(state: any, stateFile: string): RpcLimiterState {
     p.apiKey = p.apiKey ?? '';
     p.failures = p.failures ?? 0;
     p.cooldownUntilMs = p.cooldownUntilMs ?? null;
+    p.quotaExhaustedUntilMs = p.quotaExhaustedUntilMs ?? null;
   }
   state.providersRoundRobinCounter = state.providersRoundRobinCounter ?? 0;
   state.limits = state.limits ?? { ...DEFAULT_CONFIG.limits };

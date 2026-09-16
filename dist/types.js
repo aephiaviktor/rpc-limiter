@@ -36,12 +36,14 @@ exports.DEFAULT_CONFIG = {
             apiKey: '',
             failures: 0,
             cooldownUntilMs: null,
+            quotaExhaustedUntilMs: null,
         },
         fallback: {
             rpcBaseUrl: '',
             apiKey: '',
             failures: 0,
             cooldownUntilMs: null,
+            quotaExhaustedUntilMs: null,
         },
     },
     limits: {

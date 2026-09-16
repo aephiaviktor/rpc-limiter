@@ -15,6 +15,7 @@ export interface RpcLimiterPaths {
   root: string;
   lockfile: string;
   stateFile: string;
+  databasePath: string;
   metricsLockfile: string;
   metricsFile: string;
 }
@@ -33,6 +34,7 @@ export function resolvePaths(homeOverride?: string): RpcLimiterPaths {
     root,
     lockfile: path.join(root, 'rpc.lock'),
     stateFile: path.join(root, 'state.json'),
+    databasePath: path.join(root, 'rpc-limiter.sqlite'),
     metricsLockfile: path.join(root, 'metrics.lock'),
     metricsFile: path.join(root, 'metrics.json'),
   };

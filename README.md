@@ -23,32 +23,59 @@ npm install rpc_limiter
 ## Configure
 
 State lives in `~/.rpc_limiter/state.json` (override via `RPC_LIMITER_HOME`).
+`state.json` remains the authoritative live limiter and settings state.
 
 Initialize via the CLI:
 
 ```bash
-rpc-limiter set apiKey=61b4b51d-... \
-             rpcBaseUrl=https://mainnet.helius-rpc.com \
+rpc-limiter set providers.main.apiKey=61b4b51d-... \
+             providers.main.rpcBaseUrl=https://mainnet.helius-rpc.com \
+             providers.fallback.apiKey=<your fallback key> \
+             providers.fallback.rpcBaseUrl=<your fallback url> \
              buckets.rpc:shared.intervalMs=1000 \
              limits.maxExclusiveMs=30000 \
              limits.minNormalMsBetweenExclusives=5000
 ```
 
-Or by hand: create `~/.rpc_limiter/state.json` with:
+Or by hand: create `~/.rpc_limiter/state.json` with the current schema
+(`version: 2`, multi-provider):
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "enabled": true,
-  "apiKey": "61b4b51d-...",
-  "rpcBaseUrl": "https://mainnet.helius-rpc.com",
+  "providers": {
+    "main": {
+      "rpcBaseUrl": "https://mainnet.helius-rpc.com",
+      "apiKey": "61b4b51d-...",
+      "failures": 0,
+      "cooldownUntilMs": null,
+      "quotaExhaustedUntilMs": null
+    },
+    "fallback": {
+      "rpcBaseUrl": "",
+      "apiKey": "",
+      "failures": 0,
+      "cooldownUntilMs": null,
+      "quotaExhaustedUntilMs": null
+    }
+  },
+  "providersRoundRobinCounter": 0,
   "buckets": { "rpc:shared": { "nextSlotMs": 0, "intervalMs": 1000 } },
-  "limits": { "maxExclusiveMs": 30000, "minNormalMsBetweenExclusives": 5000 },
+  "limits": {
+    "maxExclusiveMs": 30000,
+    "minNormalMsBetweenExclusives": 5000,
+    "cooldownMs": 3600000,
+    "failureThreshold": 3
+  },
   "exclusive": null,
   "lastExclusiveEndedAtMs": null,
   "revision": 0
 }
 ```
+
+Version 1 state (single top-level `apiKey`/`rpcBaseUrl`) is migrated one-way
+on read into `providers.main`.
 
 ## Use in a bot
 
@@ -116,21 +143,39 @@ prevent a misbehaving fleet-rental loop from starving the other 7 bots.
 ## CLI
 
 ```bash
-rpc-limiter status         # full state.json
+rpc-limiter status         # full state.json (includes provider failures/cooldown/quota state)
 rpc-limiter dump           # status + bucket summary + exclusive info
-rpc-limiter metrics        # last 24h vs previous 7-day average
+rpc-limiter metrics        # last 24h vs previous 7-day average (from SQLite)
 rpc-limiter metrics --json # machine-readable comparison report
+rpc-limiter metrics export --output=<path> --confirm-all-bots-stopped [--replace]
+                           # rollback export: rebuild legacy metrics.json from SQLite
 rpc-limiter set k=v ...    # dotted-key=value pairs
 rpc-limiter reset          # restore defaults
 rpc-limiter path           # print resolved paths
 ```
 
+`metrics` reads current counters from `rpc-limiter.sqlite` once the one-time
+migration has completed. Before migration it falls back to a read-only report
+of the legacy `metrics.json` (or an explicit pre-migration message).
+
+`metrics export` reconstructs the exact legacy `metrics.json` structure for
+rollback. It never overwrites an existing output automatically, and it requires
+the explicit `--confirm-all-bots-stopped` flag. **Stop GM and all three LM bots
+before rollback/export** — only the exported file itself can be replaced with
+`--replace` after a verified timestamped backup.
+
 ## How it works
 
 - `~/.rpc_limiter/rpc.lock` — `proper-lockfile` lockfile, 5s stale timeout.
-- `~/.rpc_limiter/state.json` — atomic writes via tmp+rename, version 1 schema.
-- `~/.rpc_limiter/metrics.lock` — separate lock for metrics writes.
-- `~/.rpc_limiter/metrics.json` — rolling per-method/per-source counters.
+- `~/.rpc_limiter/state.json` — atomic writes via tmp+rename, version 2 schema.
+  This file remains authoritative for limiter enforcement.
+- `~/.rpc_limiter/metrics.lock` — lock used only to coordinate the one-time
+  legacy `metrics.json` import.
+- `~/.rpc_limiter/metrics.json` — legacy rolling counters; read once during
+  migration and preserved afterward as rollback evidence. Normal limiter
+  operation no longer writes it.
+- `~/.rpc_limiter/rpc-limiter.sqlite` — SQLite (WAL) metrics store. Requires
+  SQLite **3.51.3 or newer**; workers/CLI refuse older runtimes.
 
 Per-call flow:
 
@@ -166,14 +211,31 @@ The limiter normalizes common Solana/Helius methods, so
 `GET_TOKEN_ACCOUNTS_BY_OWNER`; `sendRawTransaction` rolls up as
 `SEND_TRANSACTION`.
 
-Metrics are stored separately from scheduler state and use tiered retention:
+Metrics are stored in SQLite (`rpc-limiter.sqlite`, WAL mode) separately from
+scheduler state, with tiered retention:
 
 - minute buckets: 48 hours
 - hour buckets: 30 days
 - day buckets: 180 days
 
+Recording is asynchronous and isolated: metric samples are queued to a worker
+thread with a bounded queue (256 samples) and never block or fail `wait()`.
+Maintenance (5-minute pruning, hourly passive WAL checkpoint, daily
+`quick_check`) is coordinated across processes.
+
+On first start, the worker performs a one-time import of the legacy
+`metrics.json` into SQLite, verifies row counts, totals, and row digests, and
+creates a verified timestamped backup of the JSON source. The original
+`metrics.json` stays untouched.
+
 Use `rpc-limiter metrics` to compare the last 24h against the average day over
 the previous seven UTC days, including the largest source deltas by app/profile.
+
+### Legacy JSON writer (deprecated)
+
+`recordRpcMetric`/`writeMetricsSync` remain publicly exported only for
+backwards compatibility. Normal limiter operation does not use them; the
+active production path writes metrics exclusively through the SQLite worker.
 
 ## Per-bot settings
 
@@ -198,4 +260,6 @@ npm run build
 npm test
 ```
 
-23 tests: 20 unit (vitest) + 3 multi-process integration (real forked Node children).
+Full suite runs under Electron 42.7.1 (SQLite 3.53.1): unit, atomic-write,
+multi-process coordination, SQLite storage, migration/export, worker/queue,
+limiter integration, and CLI tests.

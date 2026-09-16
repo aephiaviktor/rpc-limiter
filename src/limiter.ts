@@ -13,9 +13,16 @@ import {
   STATE_VERSION,
   ProviderId,
   ProviderState,
+  ProviderOutcome,
 } from './types';
 import { ownerId } from './owner';
-import { recordRpcMetric, RpcMetricLabels } from './metrics';
+import { RpcMetricLabels } from './metrics';
+import {
+  acquireSharedMetricsClient,
+  MetricsHealth,
+  SharedMetricsClientOptions,
+  SharedMetricsLease,
+} from './shared-metrics-client';
 
 const WAIT_REVALIDATE_INTERVAL_MS = 250;
 
@@ -70,6 +77,8 @@ export interface RpcLimiterOptions {
   sleep?: (ms: number) => Promise<void>;
   /** Override proper-lockfile lock options, mostly for tests. */
   lockOptions?: lockfile.LockOptions;
+  /** Disable metrics or customize the asynchronous metrics worker. */
+  metrics?: false | SharedMetricsClientOptions;
 }
 
 export class RpcLimiter {
@@ -80,6 +89,7 @@ export class RpcLimiter {
   private sleep: (ms: number) => Promise<void>;
   private lockOptions: lockfile.LockOptions;
   private configOverride: RpcLimiterOptions['configOverride'];
+  private metrics?: SharedMetricsLease;
 
   constructor(opts: RpcLimiterOptions = {}) {
     this.paths = resolvePaths(opts.homeOverride);
@@ -100,6 +110,41 @@ export class RpcLimiter {
     // Load (or create) state and apply overrides.
     this.state = readState(this.paths.stateFile, this.now());
     this.applyConfigOverride();
+    if (opts.metrics !== false) {
+      try {
+        this.metrics = acquireSharedMetricsClient(this.paths, opts.metrics);
+      } catch {
+        // Metrics are observational and must never prevent limiter construction.
+      }
+    }
+  }
+
+  /** Wait until all currently queued metric samples have been processed or the deadline is reached. */
+  flushMetrics(deadlineAtMs: number): Promise<boolean> {
+    return this.metrics?.flush(deadlineAtMs) ?? Promise.resolve(false);
+  }
+
+  /** Release this limiter's shared metrics client and close its worker when this is the final user. */
+  closeMetrics(deadlineAtMs: number): Promise<void> {
+    return this.metrics?.close(deadlineAtMs) ?? Promise.resolve();
+  }
+
+  /** Return non-sensitive process-local metrics worker health information. */
+  getMetricsHealth(): MetricsHealth {
+    return this.metrics?.health() ?? {
+      queued: 0,
+      inFlight: 0,
+      dropped: 0,
+      persistedDropped: 0,
+      batchesSent: 0,
+      maximumBatchSize: 0,
+      maximumInFlightBatches: 0,
+      restarts: 0,
+      disabled: true,
+      ready: false,
+      sharedUsers: 0,
+      closed: true,
+    };
   }
 
   /**
@@ -324,15 +369,17 @@ export class RpcLimiter {
 
   /**
    * Report the outcome of a request made to a specific provider. The limiter
-   * tracks a sliding failure count; on `limits.failureThreshold` non-`ok`
-   * outcomes the provider is put into cooldown for `limits.cooldownMs`.
+   * tracks a sliding failure count; on `limits.failureThreshold` transient
+   * non-`ok` outcomes the provider is put into cooldown for `limits.cooldownMs`.
+   * A confirmed hard quota failure is kept out of normal selection for a
+   * longer bounded window so a healthy fallback can carry traffic immediately.
    *
    * This is how bots signal "this account just 429'd" → the limiter routes
    * the next `wait()` to the other provider.
    */
   async recordProviderOutcome(
     provider: ProviderId,
-    outcome: 'ok' | 'rate_limited' | 'error',
+    outcome: ProviderOutcome,
   ): Promise<void> {
     if (!this.state.enabled) return;
 
@@ -342,6 +389,11 @@ export class RpcLimiter {
       if (outcome === 'ok') {
         p.failures = 0;
         p.cooldownUntilMs = null;
+        p.quotaExhaustedUntilMs = null;
+      } else if (outcome === 'quota_exhausted') {
+        p.failures = 0;
+        p.cooldownUntilMs = null;
+        p.quotaExhaustedUntilMs = this.now() + 24 * 60 * 60 * 1000;
       } else {
         p.failures = (p.failures + 1) | 0;
         if (p.failures >= this.state.limits.failureThreshold) {
@@ -366,7 +418,9 @@ export class RpcLimiter {
     const main = this.state.providers.main;
     const fallback = this.state.providers.fallback;
     const isAvailable = (p: ProviderState) =>
-      Boolean(p.rpcBaseUrl) && (p.cooldownUntilMs === null || p.cooldownUntilMs <= now);
+      Boolean(p.rpcBaseUrl) &&
+      (p.cooldownUntilMs === null || p.cooldownUntilMs <= now) &&
+      (p.quotaExhaustedUntilMs === null || p.quotaExhaustedUntilMs <= now);
     const mainAvail = isAvailable(main);
     const fallbackAvail = isAvailable(fallback);
 
@@ -383,6 +437,11 @@ export class RpcLimiter {
     }
     if (mainAvail) return 'main';
     if (fallbackAvail) return 'fallback';
+
+    const mainQuotaExhausted = main.quotaExhaustedUntilMs !== null && main.quotaExhaustedUntilMs > now;
+    const fallbackQuotaExhausted = fallback.quotaExhaustedUntilMs !== null && fallback.quotaExhaustedUntilMs > now;
+    if (mainQuotaExhausted && !fallbackQuotaExhausted && Boolean(fallback.rpcBaseUrl)) return 'fallback';
+    if (fallbackQuotaExhausted && !mainQuotaExhausted && Boolean(main.rpcBaseUrl)) return 'main';
     return 'main';
   }
 
@@ -535,9 +594,8 @@ export class RpcLimiter {
     const labels = opts.metrics;
     const method = labels?.method ?? opts.label ?? bucketName;
 
-    void recordRpcMetric(
-      this.paths,
-      {
+    try {
+      this.metrics?.record({
         app: labels?.app,
         profile: labels?.profile,
         method,
@@ -545,12 +603,10 @@ export class RpcLimiter {
         provider,
         waitMs,
         rejected,
-      },
-      this.now(),
-      this.lockOptions,
-    ).catch(() => {
+      }, this.now());
+    } catch {
       // Metrics must never block or fail RPC scheduling.
-    });
+    }
   }
 }
 
