@@ -18,11 +18,11 @@ function availableRole(state, now = Date.now(), seen = new Set()) {
 
 function outageReason(error) {
   const message = [error?.message ?? error, error?.cause?.message, error?.cause?.code, error?.code].join(' ');
-  if (/429|rate.?limit|too many requests|max usage|quota|credits?|unauthori[sz]ed|forbidden|payment required|invalid api.?key|simulation failed|instruction error|custom program error|blockhash not found|block height exceeded|insufficient funds|invalid param|already processed/i.test(message)) return null;
-  if (error?.code === -32005 || /node is (?:unhealthy|behind)|node unhealthy|minimum context slot has not been reached/i.test(message)) return 'RPC node unavailable';
+  if (/\b429\b|rate.?limit|too many requests|max usage|quota|credits?|unauthori[sz]ed|forbidden|payment required|invalid api.?key|simulation failed|instruction error|custom program error|blockhash not found|block height exceeded|insufficient funds|invalid param|already processed/i.test(message)) return null;
+  if (error?.code === -32603 || error?.code === -32004 || error?.code === -32005 || /node is (?:unhealthy|behind)|node unhealthy|minimum context slot has not been reached/i.test(message)) return 'RPC node unavailable';
   if (/timed? ?out|timeout|ETIMEDOUT|\b408\b/i.test(message)) return 'RPC timeout';
   if (/\b5\d\d\b|service unavailable|bad gateway|internal server error/i.test(message)) return 'RPC server error';
-  if (/fetch failed|failed to fetch|network error|network request failed|socket hang up|connection (closed|refused|reset)|ECONN|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|UND_ERR_|invalid json|unexpected end of json/i.test(message)) return 'RPC connection failed';
+  if (/fetch failed|other side closed|socket disconnected|connection terminated|invalid response|unexpected token.*json|failed to fetch|network error|network request failed|socket hang up|connection (closed|refused|reset)|ECONN|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|UND_ERR_|invalid json|unexpected end of json/i.test(message)) return 'RPC connection failed';
   return null;
 }
 

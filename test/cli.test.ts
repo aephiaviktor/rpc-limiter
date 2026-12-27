@@ -74,7 +74,7 @@ describe('rpc-limiter CLI metrics reporting', () => {
     await importLegacyMetrics({ databasePath: paths.databasePath, metricsFile: paths.metricsFile, metricsLockfile: paths.metricsLockfile });
 
     const io = capture();
-    const exitCode = runCli(['metrics'], { paths, stdout: io.writeOut, stderr: io.writeErr });
+    const exitCode = runCli(['metrics'], { paths, now: () => Date.parse('2026-09-16T13:00:00Z'), stdout: io.writeOut, stderr: io.writeErr });
     expect(exitCode).toBe(0);
     expect(io.stdout).toContain('Metrics source: SQLite');
     expect(io.stdout).toContain('GET_BALANCE');
@@ -86,7 +86,7 @@ describe('rpc-limiter CLI metrics reporting', () => {
     fs.writeFileSync(paths.metricsFile, legacyMetricsJson());
 
     const io = capture();
-    const exitCode = runCli(['metrics'], { paths, stdout: io.writeOut, stderr: io.writeErr });
+    const exitCode = runCli(['metrics'], { paths, now: () => Date.parse('2026-09-16T13:00:00Z'), stdout: io.writeOut, stderr: io.writeErr });
     expect(exitCode).toBe(0);
     expect(io.stdout).toContain('legacy metrics.json (pre-migration, read-only)');
     expect(io.stdout).toContain('GET_BALANCE');
@@ -97,7 +97,7 @@ describe('rpc-limiter CLI metrics reporting', () => {
     const paths = resolvePaths(home);
 
     const io = capture();
-    const exitCode = runCli(['metrics'], { paths, stdout: io.writeOut, stderr: io.writeErr });
+    const exitCode = runCli(['metrics'], { paths, now: () => Date.parse('2026-09-16T13:00:00Z'), stdout: io.writeOut, stderr: io.writeErr });
     expect(exitCode).toBe(1);
     expect(io.stderr).toContain('no legacy metrics.json exists');
   });

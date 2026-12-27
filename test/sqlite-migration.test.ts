@@ -9,7 +9,6 @@ import { SqliteMetricsStore } from '../src/sqlite-metrics';
 import { exportLegacyMetrics, importLegacyMetrics } from '../src/sqlite-migration';
 
 const { DatabaseSync } = process.getBuiltinModule('node:sqlite') as typeof import('node:sqlite');
-const electron = '/home/viktor/.openclaw/workspace-neo/github/lm-market-bot/node_modules/electron/dist/electron';
 const homes: string[] = [];
 
 function freshLayout() {
@@ -82,7 +81,7 @@ function metricRowCount(databasePath: string): number {
 
 function runImportChild(layout: ReturnType<typeof freshLayout>): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
-    const child = spawn(electron, [path.join(__dirname, 'fixtures', 'sqlite-migration-child.cjs'), layout.databasePath, layout.metricsFile, layout.metricsLockfile], {
+    const child = spawn(process.execPath, [path.join(__dirname, 'fixtures', 'sqlite-migration-child.cjs'), layout.databasePath, layout.metricsFile, layout.metricsLockfile], {
       cwd: path.join(__dirname, '..'),
       env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
       stdio: ['ignore', 'pipe', 'pipe'],
