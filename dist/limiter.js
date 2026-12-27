@@ -140,7 +140,10 @@ class RpcLimiter {
                 // An expired exclusive (untilMs <= now) means the race is over and
                 // we should go back to round-robin.
                 const preferMain = !!(ex && ex.ownerId !== this.selfId && ex.label === 'fleet:aggressive' && ex.untilMs > this.now());
-                const provider = this.pickProvider(preferMain);
+                const provider = opts.route
+          ? require('../failover').reserve(opts.route, this.state, this.now(), buildProviderUrl,
+              (apply) => this.withLock(() => apply(this.state, this.now())))
+          : this.pickProvider(preferMain);
                 const grantMs = this.reserveSlot(bucketName);
                 return { grantMs, provider };
             });

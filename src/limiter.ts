@@ -27,6 +27,7 @@ import {
 const WAIT_REVALIDATE_INTERVAL_MS = 250;
 
 export interface WaitOptions {
+  route?: import('../failover').Route;
   /** Opaque label for logging/debug, e.g. 'getMultipleAccounts'. */
   label?: string;
   /** Structured labels for shared metrics. */
@@ -188,7 +189,10 @@ export class RpcLimiter {
         // we should go back to round-robin.
         const preferMain =
           !!(ex && ex.ownerId !== this.selfId && ex.label === 'fleet:aggressive' && ex.untilMs > this.now());
-        const provider = this.pickProvider(preferMain);
+        const provider: ProviderId = opts.route
+          ? require('../failover').reserve(opts.route, this.state, this.now(), buildProviderUrl,
+              (apply: (state: RpcLimiterState, now: number) => void) => this.withLock(() => apply(this.state, this.now())))
+          : this.pickProvider(preferMain);
         const grantMs = this.reserveSlot(bucketName);
         return { grantMs, provider };
       });

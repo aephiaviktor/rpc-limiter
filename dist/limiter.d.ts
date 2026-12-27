@@ -4,6 +4,7 @@ import { RpcLimiterState, ExclusiveState, STATE_VERSION, ProviderId, ProviderSta
 import { RpcMetricLabels } from './metrics';
 import { MetricsHealth, SharedMetricsClientOptions } from './shared-metrics-client';
 export interface WaitOptions {
+  route?: import('../failover').Route;
     /** Opaque label for logging/debug, e.g. 'getMultipleAccounts'. */
     label?: string;
     /** Structured labels for shared metrics. */
