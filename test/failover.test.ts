@@ -47,27 +47,16 @@ it('routes under the shared lock, reuses signed bytes and retries main without p
     now += 31000;
     let attempts = 0;
     await expect(dispatch(admit(second), async () => { attempts++; throw new Error('429 Too many requests'); })).rejects.toThrow('429');
-    expect(attempts).toBe(3);
-    expect(active()).toBeNull();
-    now += 31000;
-    const saved = readState(file, now);
-    saved.providers.main.quotaExhaustedUntilMs = now + 60000;
-    writeStateSync(file, saved);
-    const visited: string[] = [];
-    expect(await dispatch(admit(first), async (_, role) => {
-      visited.push(role);
-      if (role === 'fallback') throw new Error('credits exhausted');
-      return role;
-    })).toBe('fallback2');
-    expect(visited).toEqual(['fallback', 'fallback2']);
+    expect(attempts).toBe(1);
+    expect(active()).toBe('fallback');
   } finally { rmSync(homeOverride, { recursive: true, force: true }); }
 });
 
 it('limits failover to endpoint failures', () => {
-  for (const message of ['Simulation failed: 503', 'invalid params', 'insufficient funds']) {
+  for (const message of ['Max usage reached', 'Simulation failed: 503', 'invalid params', 'insufficient funds', '401 Unauthorized']) {
     expect(outageReason(new Error(message))).toBeNull();
   }
-  for (const message of ['401 Unauthorized', 'Max usage reached', 'quota exceeded', 'fetch failed', 'ECONNRESET', '504', 'request timed out', 'node is unhealthy']) {
+  for (const message of ['fetch failed', 'ECONNRESET', '504', 'request timed out', 'node is unhealthy']) {
     expect(outageReason(new Error(message))).toBeTruthy();
   }
 });

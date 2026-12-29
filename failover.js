@@ -8,7 +8,8 @@ function availableRole(state, now = Date.now(), seen = new Set()) {
   for (const role of roles) {
     const p = state.providers?.[role];
     if (!p?.rpcBaseUrl) continue;
-    if (p.quotaExhaustedUntilMs > now || p.cooldownUntilMs > now) continue;
+    // A provider restriction is not an outage. Do not spend another quota.
+    if (p.quotaExhaustedUntilMs > now || p.cooldownUntilMs > now) return null;
     if (p.unavailableUntilMs > now || seen.has(role)) continue;
     return role;
   }
@@ -20,31 +21,32 @@ function restricted(message) {
 }
 
 function terminalError(error) {
-  if (restricted(error?.message ?? error) || restricted(error?.code)) return false;
-  return /simulation failed|transaction rejected|preflight failure|instruction error|custom program error|blockhash not found|block height exceeded|insufficient funds|invalid param|already processed|signature verification failed/i.test(error?.message ?? error)
+  return restricted(error?.message ?? error) || restricted(error?.code)
+    || /simulation failed|transaction rejected|preflight failure|instruction error|custom program error|blockhash not found|block height exceeded|insufficient funds|invalid param|already processed|signature verification failed/i.test(error?.message ?? error)
     || [-32600, -32601, -32602, -32002, -32003, -32006, -32010, -32012, -32013, -32015].includes(error?.code);
 }
 
 // 'stop' propagates a refusal without reporting successful recovery.
 async function inspectRpc(response, body) {
   if (!response) return 'Missing response';
-  if ([401, 402, 403, 429].includes(response.status)) return 'HTTP ' + response.status;
+  if ([401, 402, 403, 429].includes(response.status)) return 'stop';
+  if (!response.ok && response.status >= 400 && response.status < 500 && ![404, 408, 410].includes(response.status)) return 'stop';
   let request;
   try { request = JSON.parse(body); } catch { /* opaque body */ }
   let payload;
   if (typeof response.clone !== 'function') return 'Invalid RPC response';
   const raw = await response.clone().text();
   try { payload = JSON.parse(raw); }
-  catch { return restricted(raw) ? 'RPC provider refused request' : 'Invalid RPC response'; }
+  catch { return restricted(raw) ? 'stop' : 'Invalid RPC response'; }
   const replies = Array.isArray(payload) ? payload : [payload];
   if (replies.some(item => item?.error && terminalError(item.error))) return 'stop';
-  if (!response.ok) return restricted(raw) ? 'RPC provider refused request' : 'HTTP ' + response.status;
+  if (!response.ok) return restricted(raw) ? 'stop' : 'HTTP ' + response.status;
   const requests = Array.isArray(request) ? request : [request];
   if (!replies.length || Array.isArray(payload) !== Array.isArray(request) || requests.length !== replies.length) return 'Incomplete RPC response';
   const expected = new Map(requests.map(item => [item?.id, item]));
   for (const reply of replies) {
     if (!reply || typeof reply !== 'object' || (reply.jsonrpc !== undefined && reply.jsonrpc !== '2.0')) return 'Malformed RPC response';
-    if (reply.error) return restricted(reply.error.message) ? 'RPC provider refused request' : 'RPC node unavailable';
+    if (reply.error) return 'RPC node unavailable';
     if (!Object.hasOwn(reply, 'result')) return 'Missing RPC result';
     if (expected.has(undefined)) continue;
     if (!expected.has(reply.id)) return 'Unmatched RPC response';
@@ -84,7 +86,6 @@ async function checkedFetch(input, init) {
 }
 
 function outageReason(error) {
-  if (restricted(error?.message) || restricted(error?.cause?.message)) return 'RPC provider refused request';
   if (terminalError(error) || terminalError(error?.cause) || error?.name === 'AbortError'
     || /\b400 Bad Request|transaction expired|program failed|invalid arguments|invalid request|method not found/i.test(error?.message)) return null;
   return /timeout|timed out/i.test(error?.message) ? 'RPC timeout' : 'No usable RPC result';
